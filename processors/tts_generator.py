@@ -51,7 +51,8 @@ class TTSGenerator:
         self.sarvam_api_key = os.getenv("SARVAM_API_KEY")
         self.use_sarvam = bool(self.sarvam_api_key)
         if self.use_sarvam:
-            logger.info(f"Initialized Sarvam AI Bulbul TTS for {language_code} (gender: {voice_gender})")
+            sarvam_model, sarvam_speaker = self._get_sarvam_model_and_speaker()
+            logger.info(f"Initialized Sarvam AI {sarvam_model} ({sarvam_speaker}) for {language_code} (gender: {voice_gender})")
             
         # Edge TTS Voice (Fallback or international languages)
         self.edge_voice = self.lang_config["voices"].get(voice_gender)
@@ -103,19 +104,56 @@ class TTSGenerator:
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, run_eleven)
         
+    # Optimal Sarvam Bulbul model + native persona per language and gender.
+    # Uses bulbul:v4-flash native personas where available (Telugu, Kannada, Tamil male, Hindi, English),
+    # and bulbul:v3 where v4-flash has no native persona (Malayalam, Tamil female).
+    SARVAM_VOICE_MAP = {
+        "te": {
+            "male": ("bulbul:v4-flash", "tarun_te_narration"),
+            "female": ("bulbul:v4-flash", "kavitha_te_conversation"),
+        },
+        "kn": {
+            "male": ("bulbul:v4-flash", "chetan_kn_conversation"),
+            "female": ("bulbul:v4-flash", "chaitra_kn_conversation"),
+        },
+        "ta": {
+            "male": ("bulbul:v4-flash", "vijay_ta_narration"),
+            "female": ("bulbul:v3", "ishita"),
+        },
+        "ml": {
+            "male": ("bulbul:v3", "shubh"),
+            "female": ("bulbul:v3", "ishita"),
+        },
+        "hi": {
+            "male": ("bulbul:v4-flash", "shubh_hi_stories_mixed"),
+            "female": ("bulbul:v4-flash", "ritu_hi_conversation"),
+        },
+        "en": {
+            "male": ("bulbul:v4-flash", "shubh_en_narration"),
+            "female": ("bulbul:v4-flash", "simran_en_conversation"),
+        },
+    }
+
+    def _get_sarvam_model_and_speaker(self):
+        lang_voices = self.SARVAM_VOICE_MAP.get(self.language_code)
+        if lang_voices:
+            return lang_voices.get(self.voice_gender, lang_voices["female"])
+        default_speaker = "shubh" if self.voice_gender == "male" else "ishita"
+        return ("bulbul:v3", default_speaker)
+
     async def _generate_sarvam_tts(self, text: str, output_path: str, pace: float = 1.0) -> None:
-        """Generate using Sarvam AI Bulbul TTS (natural Indian voices)."""
+        """Generate using Sarvam AI Bulbul TTS (native South Indian & Indian voices)."""
         def run_sarvam():
             target_lang_code = self.lang_config.get("code", f"{self.language_code}-IN")
-            speaker = "shubh" if self.voice_gender == "male" else "ritu"
+            model, speaker = self._get_sarvam_model_and_speaker()
             
             payload = {
-                "inputs": [text],
+                "text": text,
                 "target_language_code": target_lang_code,
                 "speaker": speaker,
-                "model": "bulbul:v3",
-                "audio_format": "mp3",
-                "speech_sample_rate": 22050
+                "model": model,
+                "output_audio_codec": "mp3",
+                "speech_sample_rate": 24000
             }
             if 0.5 <= pace <= 2.0 and pace != 1.0:
                 payload["pace"] = round(pace, 2)
