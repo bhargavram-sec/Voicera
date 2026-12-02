@@ -413,9 +413,24 @@ async function startProcess() {
 
 // ── POLL ──
 function poll(jobId) {
+    let consecutiveErrors = 0;
     pollTimer = setInterval(async () => {
         try {
-            const r = await fetch('/api/status/' + jobId); const job = await r.json();
+            const r = await fetch('/api/status/' + jobId);
+            if (!r.ok) {
+                consecutiveErrors++;
+                if (r.status === 404 || consecutiveErrors >= 5) {
+                    clearInterval(pollTimer); if (realHmTimer) clearInterval(realHmTimer); stopFP();
+                    showView('errorView');
+                    const errEl = document.getElementById('err-msg');
+                    if (errEl) errEl.textContent = r.status === 404
+                        ? 'Job session expired or server restarted. Please try again.'
+                        : `Server error (${r.status}). Please try again.`;
+                }
+                return;
+            }
+            consecutiveErrors = 0;
+            const job = await r.json();
             const pct = job.progress || 0; setProgress(pct); updateSteps(pct);
             const procT = document.getElementById('proc-t');
             if (job.current_step && procT) procT.textContent = job.current_step + '…';
@@ -429,7 +444,16 @@ function poll(jobId) {
                 const errEl = document.getElementById('err-msg');
                 if (errEl) errEl.textContent = job.error || 'Unknown error' 
             }
-        } catch (e) { console.error(e) }
+        } catch (e) {
+            console.error(e);
+            consecutiveErrors++;
+            if (consecutiveErrors >= 5) {
+                clearInterval(pollTimer); if (realHmTimer) clearInterval(realHmTimer); stopFP();
+                showView('errorView');
+                const errEl = document.getElementById('err-msg');
+                if (errEl) errEl.textContent = 'Connection lost while checking status. Please try again.';
+            }
+        }
     }, 2000);
 }
 

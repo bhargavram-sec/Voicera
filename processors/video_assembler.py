@@ -38,19 +38,23 @@ def assemble_video(original_video: str, dubbed_audio: str, output_path: str) -> 
         vid_dur = get_media_duration(original_video)
         aud_dur = get_media_duration(dubbed_audio)
         
-        # If dubbed audio is longer than original video, pad final video frame
+        # Always stream-copy video (-c:v copy) for instant assembly (<1s) and minimal RAM (~20MB),
+        # avoiding slow/OOM-prone software re-encoding on cloud servers.
         if aud_dur > vid_dur + 0.15:
             diff = aud_dur - vid_dur
-            logger.info(f"Dubbed audio ({aud_dur:.2f}s) is longer than video ({vid_dur:.2f}s). Extending final frame by {diff:.2f}s.")
+            logger.info(
+                f"Dubbed audio ({aud_dur:.2f}s) is longer than video ({vid_dur:.2f}s) by {diff:.2f}s. "
+                "Muxing with stream-copied video (no -shortest) so full dubbed audio plays without re-encoding."
+            )
             command = [
                 "ffmpeg",
                 "-i", original_video,
                 "-i", dubbed_audio,
-                "-filter_complex", f"[0:v]tpad=stop_mode=clone:stop_duration={diff:.2f}[v]",
-                "-map", "[v]",
-                "-map", "1:a:0",
+                "-c:v", "copy",
                 "-c:a", "aac",
-                "-shortest",
+                "-map", "0:v:0",
+                "-map", "1:a:0",
+                "-movflags", "+faststart",
                 "-y",
                 output_path
             ]
@@ -65,6 +69,7 @@ def assemble_video(original_video: str, dubbed_audio: str, output_path: str) -> 
                 "-map", "0:v:0",
                 "-map", "1:a:0",
                 "-shortest",
+                "-movflags", "+faststart",
                 "-y",
                 output_path
             ]
